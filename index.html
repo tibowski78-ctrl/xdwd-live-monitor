@@ -26,9 +26,9 @@
   <section class="card">
     <h1>Xtrackers MSCI World UCITS ETF 1C</h1>
     <div class="sub">XDWD · ISIN IE00BJ0KDQ92 · Quotazione Gettex · EUR</div>
-    <div class="price" id="price">—<span class="currency">€</span></div>
+    <div class="price" id="price">—<span class="currency">€</span></div><div class="sub">LETTERA (ASK) · prezzo indicativo di acquisto</div>
     <div class="change neutral" id="change">In attesa della prima quotazione…</div>
-    <div class="chart-wrap"><canvas id="chart"></canvas></div>
+    <div class="sub" style="margin-top:22px">ANDAMENTO INTRADAY · ASK</div><div class="chart-wrap"><canvas id="chart"></canvas></div><div class="foot"><span id="chartRange">In attesa dei dati intraday</span><span id="chartCount"></span></div>
     <div class="grid">
       <div class="metric"><span>Denaro (Bid)</span><strong id="bid">—</strong></div>
       <div class="metric"><span>Lettera (Ask)</span><strong id="ask">—</strong></div>
@@ -42,31 +42,36 @@
 </main>
 <script>
 const $=id=>document.getElementById(id);
-const points=[];
+let points=[];
 const fmt=n=>n==null?'—':Number(n).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
 function draw(){
  const c=$('chart'),r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;
  c.width=Math.max(1,Math.floor(r.width*d));c.height=Math.max(1,Math.floor(r.height*d));
- const x=c.getContext('2d');x.scale(d,d);const w=r.width,h=r.height;
- x.clearRect(0,0,w,h);if(points.length<2)return;
- const vals=points.map(p=>p.v),lo=Math.min(...vals),hi=Math.max(...vals),pad=Math.max((hi-lo)*.18,.015),min=lo-pad,max=hi+pad;
- const y=v=>h-8-(v-min)/(max-min)*(h-16);
- x.strokeStyle='#34445d';x.lineWidth=1;x.setLineDash([3,5]);x.beginPath();x.moveTo(0,h/2);x.lineTo(w,h/2);x.stroke();x.setLineDash([]);
- const up=vals[vals.length-1]>=vals[0];x.strokeStyle=up?'#32d49a':'#ff6b78';x.lineWidth=2.5;x.lineJoin='round';x.lineCap='round';x.beginPath();
- points.forEach((p,i)=>{const xx=points.length===1?0:i/(points.length-1)*w;i?x.lineTo(xx,y(p.v)):x.moveTo(xx,y(p.v))});x.stroke();
+ const x=c.getContext('2d');x.scale(d,d);const w=r.width,h=r.height;x.clearRect(0,0,w,h);
+ if(!points.length){$('chartRange').textContent='In attesa dei dati intraday';$('chartCount').textContent='';return}
+ const vals=points.map(p=>p.ask),lo=Math.min(...vals),hi=Math.max(...vals),pad=Math.max((hi-lo)*.18,.015),min=lo-pad,max=hi+pad;
+ const y=v=>h-12-(v-min)/(max-min)*(h-24);
+ x.font='11px system-ui';x.fillStyle='#91a0b7';x.strokeStyle='#34445d';x.lineWidth=1;x.setLineDash([3,5]);
+ for(let i=0;i<3;i++){const yy=12+i*(h-24)/2;x.beginPath();x.moveTo(0,yy);x.lineTo(w,yy);x.stroke();x.fillText(fmt(max-i*(max-min)/2),2,Math.max(10,yy-3))}
+ x.setLineDash([]);x.strokeStyle=vals.at(-1)>=vals[0]?'#32d49a':'#ff6b78';x.lineWidth=2.5;x.lineJoin='round';x.lineCap='round';x.beginPath();
+ points.forEach((p,i)=>{const xx=points.length===1?0:i/(points.length-1)*w;i?x.lineTo(xx,y(p.ask)):x.moveTo(xx,y(p.ask))});x.stroke();
+ const first=new Date(points[0].t),last=new Date(points.at(-1).t);
+ $('chartRange').textContent=first.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'})+' – '+last.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit'});
+ $('chartCount').textContent=points.length+' rilevazioni';
 }
 async function load(){
  try{
   const res=await fetch('/api/quote',{cache:'no-store'});const q=await res.json();
+  if(q.ask!=null){$('price').innerHTML=fmt(q.ask)+'<span class="currency">€</span>'}
   if(q.last!=null){
-   $('price').innerHTML=fmt(q.last)+'<span class="currency">€</span>';
    const ch=Number(q.change||0),pct=Number(q.change_pct||0),cls=ch>0?'positive':ch<0?'negative':'neutral';
-   $('change').className='change '+cls;$('change').textContent=(ch>0?'+':'')+fmt(ch)+' €  ('+(pct>0?'+':'')+pct.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+'%) oggi';
+   $('change').className='change '+cls;$('change').textContent=(ch>0?'+':'')+fmt(ch)+' € ('+(pct>0?'+':'')+pct.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+'%) oggi · variazione ultimo scambio';
    $('bid').textContent=fmt(q.bid)+' €';$('ask').textContent=fmt(q.ask)+' €';
    $('spread').textContent=q.bid!=null&&q.ask!=null?fmt(q.ask-q.bid)+' €':'—';
    const dt=q.timestamp?new Date(q.timestamp):null;$('time').textContent=dt?dt.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
-   if(!points.length||points[points.length-1].v!==Number(q.last)){points.push({t:Date.now(),v:Number(q.last)});if(points.length>180)points.shift();draw()}
   }
+  points=Array.isArray(q.intraday)?q.intraday:[];
+  draw();
   const live=q.status==='live';$('dot').className='dot'+(live?' live':'');
   $('status').textContent=live?'Gettex collegato':q.status==='connecting'?'Connessione in corso':'Riconnessione…';
   if(q.error)$('notice').innerHTML='<span class="error">Feed momentaneamente non disponibile.</span> Riprovo automaticamente. '+q.error.replace(/[<>&]/g,'');
