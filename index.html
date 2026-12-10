@@ -1,0 +1,77 @@
+<!doctype html>
+<html lang="it">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <meta name="theme-color" content="#101827">
+  <title>XDWD · Live Monitor</title>
+  <style>
+    :root{color-scheme:dark;--bg:#0b1220;--panel:#131e30;--muted:#91a0b7;--text:#f4f7fb;--line:#25334a;--green:#32d49a;--red:#ff6b78;--blue:#8db8ff}
+    *{box-sizing:border-box}body{margin:0;background:radial-gradient(ellipse at top,#172741 0,#0b1220 55%);color:var(--text);font-family:system-ui,-apple-system,Segoe UI,Roboto,sans-serif;min-height:100vh;padding:env(safe-area-inset-top) 16px env(safe-area-inset-bottom)}
+    main{max-width:680px;margin:0 auto;padding:24px 0 34px}.top{display:flex;justify-content:space-between;align-items:center;gap:12px;margin-bottom:22px}
+    .brand{font-size:13px;letter-spacing:.12em;text-transform:uppercase;color:var(--muted);font-weight:700}.status{font-size:12px;color:var(--muted);display:flex;align-items:center;gap:7px}.dot{width:8px;height:8px;border-radius:50%;background:#e8ad50}.dot.live{background:var(--green);box-shadow:0 0 12px #32d49a88}
+    .card{background:linear-gradient(145deg,#17243a,#111b2c);border:1px solid var(--line);border-radius:22px;padding:22px;box-shadow:0 18px 55px #0003}
+    h1{font-size:23px;margin:0 0 4px}.sub{color:var(--muted);font-size:13px}.price{font-size:clamp(42px,12vw,64px);font-weight:750;letter-spacing:-.055em;margin:26px 0 2px;font-variant-numeric:tabular-nums}.currency{font-size:20px;color:var(--muted);font-weight:550;margin-left:5px}
+    .change{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}.positive{color:var(--green)}.negative{color:var(--red)}.neutral{color:var(--muted)}
+    .chart-wrap{height:170px;margin:18px -3px 4px;position:relative}canvas{width:100%;height:100%;display:block}
+    .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:18px}.metric{background:#0d1727a8;border:1px solid #25334a;border-radius:14px;padding:13px}.metric span{display:block;color:var(--muted);font-size:12px;margin-bottom:7px}.metric strong{font-size:18px;font-variant-numeric:tabular-nums}
+    .foot{display:flex;justify-content:space-between;gap:10px;margin-top:17px;color:var(--muted);font-size:12px;flex-wrap:wrap}.refresh{border:0;background:#243550;color:#dce8fa;padding:9px 13px;border-radius:10px;font-weight:600}
+    .notice{font-size:12px;color:var(--muted);line-height:1.55;margin:16px 3px 0}.notice a{color:var(--blue)}.error{color:#ffb1b8}
+    @media(min-width:560px){main{padding-top:38px}.card{padding:28px}.grid{grid-template-columns:repeat(4,1fr)}.metric strong{font-size:17px}}
+  </style>
+</head>
+<body>
+<main>
+  <div class="top"><div class="brand">Market monitor</div><div class="status"><i class="dot" id="dot"></i><span id="status">Connessione in corso</span></div></div>
+  <section class="card">
+    <h1>Xtrackers MSCI World UCITS ETF 1C</h1>
+    <div class="sub">XDWD · ISIN IE00BJ0KDQ92 · Quotazione Gettex · EUR</div>
+    <div class="price" id="price">—<span class="currency">€</span></div>
+    <div class="change neutral" id="change">In attesa della prima quotazione…</div>
+    <div class="chart-wrap"><canvas id="chart"></canvas></div>
+    <div class="grid">
+      <div class="metric"><span>Denaro (Bid)</span><strong id="bid">—</strong></div>
+      <div class="metric"><span>Lettera (Ask)</span><strong id="ask">—</strong></div>
+      <div class="metric"><span>Spread</span><strong id="spread">—</strong></div>
+      <div class="metric"><span>Ultimo aggiornamento</span><strong id="time">—</strong></div>
+    </div>
+    <div class="foot"><span>Feed: JustETF / Gettex</span><button class="refresh" id="refresh">Aggiorna</button></div>
+  </section>
+  <p class="notice" id="notice">La pagina riceve gli aggiornamenti dal flusso Gettex di JustETF quando disponibili. Il flusso è non ufficiale e può interrompersi o non aggiornarsi fuori dagli orari di negoziazione. Il prezzo visualizzato è in EUR.</p>
+  <p class="notice"><a href="https://www.justetf.com/it/etf-profile.html?isin=IE00BJ0KDQ92" target="_blank" rel="noopener">Apri la scheda dell’ETF su justETF ↗</a></p>
+</main>
+<script>
+const $=id=>document.getElementById(id);
+const points=[];
+const fmt=n=>n==null?'—':Number(n).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
+function draw(){
+ const c=$('chart'),r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;
+ c.width=Math.max(1,Math.floor(r.width*d));c.height=Math.max(1,Math.floor(r.height*d));
+ const x=c.getContext('2d');x.scale(d,d);const w=r.width,h=r.height;
+ x.clearRect(0,0,w,h);if(points.length<2)return;
+ const vals=points.map(p=>p.v),lo=Math.min(...vals),hi=Math.max(...vals),pad=Math.max((hi-lo)*.18,.015),min=lo-pad,max=hi+pad;
+ const y=v=>h-8-(v-min)/(max-min)*(h-16);
+ x.strokeStyle='#34445d';x.lineWidth=1;x.setLineDash([3,5]);x.beginPath();x.moveTo(0,h/2);x.lineTo(w,h/2);x.stroke();x.setLineDash([]);
+ const up=vals[vals.length-1]>=vals[0];x.strokeStyle=up?'#32d49a':'#ff6b78';x.lineWidth=2.5;x.lineJoin='round';x.lineCap='round';x.beginPath();
+ points.forEach((p,i)=>{const xx=points.length===1?0:i/(points.length-1)*w;i?x.lineTo(xx,y(p.v)):x.moveTo(xx,y(p.v))});x.stroke();
+}
+async function load(){
+ try{
+  const res=await fetch('/api/quote',{cache:'no-store'});const q=await res.json();
+  if(q.last!=null){
+   $('price').innerHTML=fmt(q.last)+'<span class="currency">€</span>';
+   const ch=Number(q.change||0),pct=Number(q.change_pct||0),cls=ch>0?'positive':ch<0?'negative':'neutral';
+   $('change').className='change '+cls;$('change').textContent=(ch>0?'+':'')+fmt(ch)+' €  ('+(pct>0?'+':'')+pct.toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2})+'%) oggi';
+   $('bid').textContent=fmt(q.bid)+' €';$('ask').textContent=fmt(q.ask)+' €';
+   $('spread').textContent=q.bid!=null&&q.ask!=null?fmt(q.ask-q.bid)+' €':'—';
+   const dt=q.timestamp?new Date(q.timestamp):null;$('time').textContent=dt?dt.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
+   if(!points.length||points[points.length-1].v!==Number(q.last)){points.push({t:Date.now(),v:Number(q.last)});if(points.length>180)points.shift();draw()}
+  }
+  const live=q.status==='live';$('dot').className='dot'+(live?' live':'');
+  $('status').textContent=live?'Gettex collegato':q.status==='connecting'?'Connessione in corso':'Riconnessione…';
+  if(q.error)$('notice').innerHTML='<span class="error">Feed momentaneamente non disponibile.</span> Riprovo automaticamente. '+q.error.replace(/[<>&]/g,'');
+ }catch(e){$('status').textContent='Server non raggiungibile';$('dot').className='dot'}
+}
+$('refresh').addEventListener('click',load);window.addEventListener('resize',draw);load();setInterval(load,3000);
+</script>
+</body></html>
