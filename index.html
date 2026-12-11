@@ -13,7 +13,7 @@
     .card{background:linear-gradient(145deg,#17243a,#111b2c);border:1px solid var(--line);border-radius:22px;padding:22px;box-shadow:0 18px 55px #0003}
     h1{font-size:23px;margin:0 0 4px}.sub{color:var(--muted);font-size:13px}.price{font-size:clamp(42px,12vw,64px);font-weight:750;letter-spacing:-.055em;margin:26px 0 2px;font-variant-numeric:tabular-nums}.currency{font-size:20px;color:var(--muted);font-weight:550;margin-left:5px}
     .change{font-size:15px;font-weight:650;font-variant-numeric:tabular-nums}.positive{color:var(--green)}.negative{color:var(--red)}.neutral{color:var(--muted)}
-    .chart-wrap{height:170px;margin:18px -3px 4px;position:relative}canvas{width:100%;height:100%;display:block}
+    .chart-wrap{height:240px;margin:18px -3px 4px;position:relative}canvas{width:100%;height:100%;display:block}
     .grid{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-top:18px}.metric{background:#0d1727a8;border:1px solid #25334a;border-radius:14px;padding:13px}.metric span{display:block;color:var(--muted);font-size:12px;margin-bottom:7px}.metric strong{font-size:18px;font-variant-numeric:tabular-nums}
     .foot{display:flex;justify-content:space-between;gap:10px;margin-top:17px;color:var(--muted);font-size:12px;flex-wrap:wrap}.refresh{border:0;background:#243550;color:#dce8fa;padding:9px 13px;border-radius:10px;font-weight:600}
     .notice{font-size:12px;color:var(--muted);line-height:1.55;margin:16px 3px 0}.notice a{color:var(--blue)}.error{color:#ffb1b8}
@@ -43,6 +43,16 @@
 <script>
 const $=id=>document.getElementById(id);
 let points=[];
+const HISTORY_LIMIT=10000;
+const romeDay=()=>new Intl.DateTimeFormat('en-CA',{timeZone:'Europe/Rome',year:'numeric',month:'2-digit',day:'2-digit'}).format(new Date());
+const storageKey=()=> 'xdwd-ask-history-'+romeDay();
+function restoreHistory(){
+ try{const saved=JSON.parse(localStorage.getItem(storageKey())||'[]');return Array.isArray(saved)?saved.filter(p=>p&&p.t&&Number.isFinite(Number(p.ask))):[]}catch{return []}
+}
+function saveHistory(){
+ try{localStorage.setItem(storageKey(),JSON.stringify(points.slice(-HISTORY_LIMIT)))}catch(e){$('notice').textContent='Memoria del browser piena: lo storico potrebbe non essere conservato.'}
+}
+points=restoreHistory();
 const fmt=n=>n==null?'—':Number(n).toLocaleString('it-IT',{minimumFractionDigits:2,maximumFractionDigits:2});
 function draw(){
  const c=$('chart'),r=c.getBoundingClientRect(),d=window.devicePixelRatio||1;
@@ -70,7 +80,19 @@ async function load(){
    $('spread').textContent=q.bid!=null&&q.ask!=null?fmt(q.ask-q.bid)+' €':'—';
    const dt=q.timestamp?new Date(q.timestamp):null;$('time').textContent=dt?dt.toLocaleTimeString('it-IT',{hour:'2-digit',minute:'2-digit',second:'2-digit'}):'—';
   }
-  points=Array.isArray(q.intraday)?q.intraday:[];
+  const today=romeDay();
+  const serverPoints=Array.isArray(q.intraday)?q.intraday:[];
+  if(!points.length) points=serverPoints.filter(p=>p&&p.t&&Number.isFinite(Number(p.ask)));
+  else {
+   const seen=new Set(points.map(p=>p.t));
+   for(const p of serverPoints) if(p&&p.t&&!seen.has(p.t)&&Number.isFinite(Number(p.ask))){points.push({t:p.t,ask:Number(p.ask)});seen.add(p.t)}
+  }
+  if(q.status==='live'&&q.ask!=null){
+   const sample={t:new Date().toISOString(),ask:Number(q.ask)};
+   if(!points.length||Date.now()-new Date(points[points.length-1].t).getTime()>=2500) points.push(sample);
+  }
+  points=points.filter(p=>new Date(p.t).toString()!=='Invalid Date'&&Number.isFinite(Number(p.ask))).sort((a,b)=>new Date(a.t)-new Date(b.t)).slice(-HISTORY_LIMIT);
+  saveHistory();
   draw();
   const live=q.status==='live';$('dot').className='dot'+(live?' live':'');
   $('status').textContent=live?'Gettex collegato':q.status==='connecting'?'Connessione in corso':'Riconnessione…';
